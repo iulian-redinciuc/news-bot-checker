@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: news-bot-checker
+    runtime: node
+    plan: free
+    buildCommand: npm ci --omit=dev
+    startCommand: node server.js
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: HOST
+        value: 0.0.0.0
+      - key: DAILY_LIMIT
+        value: "100"
+      # Render asks for these two; they are never stored in the code.
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: ACCESS_PASSWORD
+        sync: false

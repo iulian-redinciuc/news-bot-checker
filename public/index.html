@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fake news and bot checker</title>
+<link href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#101218);--ink:light-dark(#121317,#eef0f5);--dim:light-dark(#565a66,#a5abba);--line:light-dark(#d3d5dc,#343947);--blue:light-dark(#2140d9,#92a5ff);--field:light-dark(#fff,#181b24);--wash:light-dark(#e8ecff,#1d2547);--red:light-dark(#c3201f,#ff8a80);--ok:light-dark(#17663a,#7fd6a0);--mid:light-dark(#8a5200,#f0bd6a);--on:light-dark(#fff,#101218)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Libre Franklin","Franklin Gothic Medium",Arial,sans-serif;overflow-x:clip}
+header,main,footer{padding-inline:max(16px,calc((100vw - 1180px)/2))}
+header{background:#2140d9;color:#fff;padding-top:28px}
+h1{font-size:clamp(32px,5vw,48px);font-weight:800;line-height:1.05;letter-spacing:-.02em;margin:0 0 22px;text-wrap:balance}
+h2{font-size:26px;font-weight:800;line-height:1.15;letter-spacing:-.01em;margin:0 0 10px}h3{font-size:17px;margin:0 0 4px}p{margin:0 0 12px;max-width:68ch}
+nav{display:flex;gap:4px}nav a{color:#fff;text-decoration:none;font-weight:600;padding:11px 16px;min-height:46px;border-radius:6px 6px 0 0}
+nav a[aria-current]{background:var(--bg);color:var(--ink)}
+main{padding-block:28px 56px}.two{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:40px;align-items:start}
+label,legend{display:block;font-weight:600;font-size:15px;margin:0 0 5px}
+input,select,textarea{width:100%;font:inherit;color:inherit;background:var(--field);border:1.5px solid var(--line);border-radius:6px;padding:9px 11px;min-height:44px}
+textarea{resize:vertical;display:block}input[type=file]{padding:8px}
+button{font:inherit;font-weight:600;min-height:44px;padding:9px 18px;border-radius:6px;border:1.5px solid var(--blue);background:none;color:var(--blue);cursor:pointer}
+button.go{background:var(--blue);color:var(--on)}button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}nav a:focus-visible{outline-color:#fff;outline-offset:-4px}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-bottom:14px}.grid>div{align-self:end}
+.f{margin-bottom:14px}.dim{color:var(--dim);font-size:14px}.err{color:var(--red);font-weight:600}
+.proof{font-size:20px;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 18px;max-height:420px;overflow-y:auto}
+mark{background:var(--wash);color:inherit;border-bottom:3px solid var(--blue);padding:1px 0}
+ul{list-style:none;margin:0;padding:0}li{padding:12px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}li p{margin:0}
+a{color:var(--blue)}.src{display:block;font-size:15px;margin-top:5px}
+.tag{font-weight:800}.bad{color:var(--red)}.ok{color:var(--ok)}.mid{color:var(--mid)}
+.verdict{font-size:clamp(28px,4vw,40px);font-weight:800;line-height:1.08;letter-spacing:-.02em;margin:0 0 10px}
+.bar{height:14px;background:var(--line);border-radius:3px;margin:12px 0 6px;overflow:hidden}.bar i{display:block;height:100%;background:currentColor}
+.sig{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 14px}.sig b:last-of-type{font-variant-numeric:tabular-nums}.sig p{grid-column:1/-1}
+details>summary{cursor:pointer;padding:12px 0;min-height:44px}.acc summary{display:grid;grid-template-columns:minmax(0,1fr) 150px 44px;gap:14px;align-items:center;list-style:none}.acc .bar{margin:0}.acc li{padding:0}.acc ul{padding:0 0 10px 18px}
+#claude{border-top:3px solid var(--ink);padding-top:18px;margin-top:24px}
+footer{border-top:1px solid var(--line);padding-block:24px 40px}
+@media(max-width:820px){.two{grid-template-columns:minmax(0,1fr);gap:30px}}
+@media(max-width:480px){nav a{padding:11px 10px;font-size:15px}.acc summary{grid-template-columns:minmax(0,1fr) 70px 32px}}
+</style></head><body>
+<header><h1>Fake news and bot checker</h1>
+<nav aria-label="Tools"><a href="#post">Check a post</a><a href="#account">Check an account</a><a href="#batch">Scan many posts</a></nav></header>
+<main>
+<section id="v-post" class="two">
+ <div>
+  <div class="f"><label for="p-link">Article or post link</label><input id="p-link" type="url" inputmode="url" placeholder="https://" autocomplete="off"></div>
+  <div class="f"><label for="p-text">Or the text itself</label><textarea id="p-text" rows="9" maxlength="12000"></textarea></div>
+  <div class="f" id="p-imgbox"><label for="p-img">Or a screenshot</label><input id="p-img" type="file" accept="image/*"></div>
+  <div class="row"><button class="go" id="p-go">Fact-check with Claude</button><button id="p-stop" hidden>Stop</button><button id="p-clear">Clear</button></div>
+  <p class="dim" id="p-note">The linked page is opened and read, then Claude checks its claims against other sources on the web. What you submit goes to Claude, and search terms go to search providers, so leave out private messages.</p>
+  <p id="p-msg" role="status"></p>
+ </div>
+ <div><h2>Wording to be wary of</h2><p class="proof" id="p-proof"></p><ul id="p-cues"></ul>
+  <div id="claude" hidden></div></div>
+</section>
+<section id="v-account" class="two" hidden>
+ <div>
+  <div class="f"><label for="a-link">Profile link</label><input id="a-link" type="url" inputmode="url" placeholder="https://" autocomplete="off"></div>
+  <div class="row"><button class="go" id="a-go">Look up profile</button><button id="a-stop" hidden>Stop</button></div>
+  <div class="f" id="a-imgbox"><label for="a-img">Or a profile screenshot</label><input id="a-img" type="file" accept="image/*"></div>
+  <p id="a-msg" class="dim" role="status">Bluesky and Mastodon profiles are read directly, including recent posts. Other networks close their pages, so a screenshot usually gives a fuller result there.</p><div id="a-src" class="f"></div>
+  <div class="grid">
+   <div><label for="a-user">Handle</label><input id="a-user" autocomplete="off"></div>
+   <div><label for="a-created">Account created</label><input id="a-created" type="date"></div>
+   <div><label for="a-followers">Followers</label><input id="a-followers" inputmode="numeric" autocomplete="off"></div>
+   <div><label for="a-following">Following</label><input id="a-following" inputmode="numeric" autocomplete="off"></div>
+   <div><label for="a-total">Total posts</label><input id="a-total" inputmode="numeric" autocomplete="off"></div>
+   <div><label for="a-photo">Profile photo</label><select id="a-photo"><option value="">Not checked</option><option value="own">Has a photo</option><option value="default">Default or missing</option></select></div>
+   <div><label for="a-bio">Bio</label><select id="a-bio"><option value="">Not checked</option><option value="has">Filled in</option><option value="empty">Empty</option><option value="bot">Says it is automated</option></select></div>
+  </div>
+  <div class="f"><label for="a-posts">Recent posts, one per line</label><textarea id="a-posts" rows="8"></textarea><p class="dim">Start each line with the date and time, such as 2026-12-20 09:00. Seven or more timed posts let the timing checks work.</p></div>
+  <div class="row"><button id="a-clear">Clear</button><button id="a-sample">Load the example</button></div>
+ </div>
+ <div id="a-out" aria-live="polite"></div>
+</section>
+<section id="v-batch" hidden>
+ <div class="two"><div>
+  <div class="f"><label for="b-file">CSV or JSON file of posts</label><input id="b-file" type="file" accept=".csv,.tsv,.json,.txt"></div>
+  <div class="f"><label for="b-text">Or paste the rows</label><textarea id="b-text" rows="8" spellcheck="false"></textarea></div>
+  <div class="row"><button class="go" id="b-go">Scan posts</button><button id="b-sample">Load the example</button><button id="b-copy">Copy results as CSV</button></div>
+  <p id="b-msg" role="status"></p>
+  <p class="dim">Needs columns for account and text. Time, followers, following, total_posts and account_created make the result stronger. Handles up to 5,000 posts, and nothing leaves your browser.</p>
+ </div><div id="b-groups"></div></div>
+ <div id="b-out" style="margin-top:32px"></div>
+</section>
+</main>
+<footer><p class="dim">A score is the sum of the points listed beside it. The points are rules of thumb that have not been measured against labelled accounts, so treat a high score as a reason to look closer, never as proof. Wording cues work in English only. Fact-checks can be wrong: open the sources before you share or report anything.</p></footer>
+<script src="/detect.js"></script><script src="/app.js"></script>
+</body></html>

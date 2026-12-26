@@ -1,0 +1,19 @@
+{
+  "name": "news-bot-checker",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Checks news articles, posts and social media accounts for false claims and signs of automation",
+  "main": "server.js",
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=22.9"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
+    "@mozilla/readability": "^0.6.0",
+    "linkedom": "^0.18.15"
+  }
+}
