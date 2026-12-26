@@ -35,19 +35,20 @@ function proof() {
   $('p-proof').innerHTML = t ? h + esc(t.slice(i)) : '';
   $('p-cues').innerHTML = !t.trim() ? '<li>Paste a post to see its pressure tactics marked here.</li>' : c.kinds.length ? c.kinds.map(k => `<li><h3>${k.name}</h3><p>${k.why}</p></li>`).join('') : '<li><h3>None of the usual pressure tactics</h3><p>Calm wording says nothing about whether it is true. Check the claims.</p></li>';
 }
-const TAGS = { supported: ['Supported', 'ok'], false: ['False', 'bad'], misleading: ['Misleading', 'mid'], unproven: ['Unproven', 'mid'], opinion: ['Opinion', ''] };
-const host = u => { try { const x = new URL(u); return x.protocol === 'https:' || x.protocol === 'http:' ? x.hostname.replace(/^www\./, '') : ''; } catch { return ''; } };
 function drawReport() {
-  const r = report, o = $('claude'); o.hidden = !r; if (!r) return;
-  o.innerHTML = `<p class="verdict ${r.head[1]}">${esc(r.head[0])}</p>${r.page?.found && r.page.title ? `<p><b>${esc(r.page.title)}</b><br><span class="dim">${esc([r.page.publisher, r.page.date].filter(Boolean).join(', '))}</span></p>${r.page.direct ? '' : '<p class="dim">The page could not be opened and search did not return this exact link, so Claude worked from related results. Check that this is the right page.</p>'}` : ''}${r.page?.read === 'part' ? '<p class="dim">Only part of the page could be read. It may have a paywall.</p>' : ''}${r.page?.cut ? '<p class="dim">This page is very long. The end was not checked.</p>' : ''}<p>${esc(r.summary)}</p>${r.searched ? '' : '<p class="err">No web search ran, so this rests on Claude’s memory alone. Nothing is marked true or false.</p>'}
-  <ul>${r.claims.map(c => `<li><p class="tag ${TAGS[c.verdict][1]}">${TAGS[c.verdict][0]}</p><h3>${esc(c.claim)}</h3><p>${esc(c.why)}</p>${c.dropped ? '<p class="dim">Held at unproven because no independent source could be confirmed.</p>' : ''}${c.links.map(l => `<a class="src" rel="noopener" href="${esc(l.url)}">${esc(l.title)} (${esc(host(l.url))})</a>`).join('')}</li>`).join('')}</ul>
+  const r = report, o = $('result'); o.hidden = !r; if (!r) return;
+  const note = { off: 'Automatic fact-check search is not switched on for this site. Use the first link below to search yourself.', down: 'The fact-check database could not be reached. Use the first link below to search yourself.', ok: 'No published fact-check matches this text. That does not make it true: most claims are never reviewed.' }[r.facts];
+  const say = m => `Rated “${m.rating}” by ${m.site}`;
+  o.innerHTML = `<p class="verdict ${r.head[1]}">${esc(r.head[0])}</p>${r.page?.title ? `<p><b>${esc(r.page.title)}</b><br><span class="dim">${esc([r.page.publisher, r.page.date].filter(Boolean).join(', '))}</span></p>` : ''}<p>${esc(r.summary)}</p>${r.page && !r.page.full ? '<p class="dim">Only part of the page could be read. It may have a paywall.</p>' : ''}
+  <ul>${r.matches.length ? r.matches.map(m => `<li><p class="tag ${m.tone}">${esc(say(m))}</p><h3>${esc(m.claim)}</h3><p class="dim">${esc([m.by && 'Claimed by ' + m.by, m.date && 'Reviewed ' + m.date].filter(Boolean).join('. '))}</p><a class="src" rel="noopener" href="${esc(m.url)}">Read the fact-check</a></li>`).join('') : `<li><h3>Published fact-checks</h3><p>${note}</p></li>`}
+  ${r.signs.map(s => `<li><h3 class="${s.bad ? 'bad' : ''}">${esc(s.name)}</h3><p>${esc(s.found)}</p></li>`).join('')}</ul>
+  ${r.links.map(l => `<a class="src" rel="noopener" href="${esc(l.url)}">${esc(l.title)}</a>`).join('')}
   <div class="row"><button id="p-copy">Copy report</button></div>`;
-  $('p-copy').onclick = e => copy(e.target, `${r.head[0]}\n${r.summary}\n\n` + r.claims.map(c => `${TAGS[c.verdict][0]}: ${c.claim}\n${c.why}\n${c.links.map(l => l.url).join('\n')}`).join('\n\n'));
+  $('p-copy').onclick = e => copy(e.target, [r.head[0], r.summary, ...r.matches.map(m => `${say(m)}: ${m.claim}\n${m.url}`), ...[...r.signs.filter(s => s.bad).map(s => `${s.name}: ${s.found}`), ...r.cues.map(c => `Wording: ${c}`)]].join('\n\n'));
 }
 async function copy(b, text) { const was = b.textContent; try { await navigator.clipboard.writeText(text); b.textContent = 'Copied'; } catch { b.textContent = 'Copying was blocked'; } setTimeout(() => b.textContent = was, 1800); }
 const FAIL = {
-  cancelled: 'Stopped.', rate_limited: 'Claude is at its usage limit. Try again in a few minutes.', refused: 'Claude declined to check this one.', image_rejected: 'That image could not be read. Try a JPEG or PNG.',
-  no_key: 'The server has no working Claude key. Add ANTHROPIC_API_KEY to its settings and restart it.', daily_limit: 'The daily limit for checks is used up. It resets at midnight UTC.', busy: 'Several checks are already running. Try again in a minute.',
+  cancelled: 'Stopped.', limit: 'Too many checks this hour. Try again later.', busy: 'Several checks are already running. Try again in a minute.',
   bad_link: 'That link cannot be opened. Check it and try again.', too_big: 'That is too long. Paste a shorter part.', offline: 'The server could not be reached. Check that it is running.'
 };
 const fail = e => FAIL[e?.code] || 'That did not go through. Try again.';
@@ -55,32 +56,26 @@ async function call(path, body, signal) {
   let d; try { const r = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal }); d = await r.json(); } catch { throw { code: signal?.aborted ? 'cancelled' : 'offline' }; }
   if (d.error) throw { code: d.error }; return d;
 }
-// Shrinks screenshots before sending; large ones cost more and read no better.
-async function shot(f) {
-  let b; try { b = await createImageBitmap(f); } catch { throw { code: 'image_rejected' }; }
-  const k = Math.min(1, 1800 / Math.max(b.width, b.height)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(b.width * k)); c.height = Math.max(1, Math.round(b.height * k));
-  const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(b, 0, 0, c.width, c.height); return c.toDataURL('image/jpeg', .9);
-}
 const say = (id, t, bad) => { $(id).textContent = t; $(id).classList.toggle('err', !!bad); };
 
 const forget = () => { report = null; pageText = ''; drawReport(); proof(); };
 $('p-go').onclick = async () => {
   if (!$('p-link').value.trim() && /^(https?:\/\/|www\.)\S+$/i.test($('p-text').value.trim())) { $('p-link').value = $('p-text').value.trim(); $('p-text').value = ''; proof(); save(); }
-  const text = $('p-text').value.trim(), img = $('p-img').files[0], raw = $('p-link').value.trim(), url = raw && D.link(raw);
+  const text = $('p-text').value.trim(), raw = $('p-link').value.trim(), url = raw && D.link(raw);
   if (raw && !url) return say('p-msg', 'That does not look like a web link. Check it and try again.', 1);
-  if (!text && !img && !url) return say('p-msg', 'Add a link, some text or a screenshot first.', 1);
+  if (!text && !url) return say('p-msg', 'Add a link or some text first.', 1);
   forget(); $('p-go').disabled = true; $('p-stop').hidden = false;
-  say('p-msg', url && !text ? 'Reading the page, then checking its claims. This can take a minute or two.' : 'Finding the claims and searching for sources. This can take a minute or two.');
+  say('p-msg', 'Checking…');
   ctl = new AbortController();
   try {
-    const { text: read, ...r } = await call('/api/check', { url, text, image: img ? await shot(img) : null }, ctl.signal);
+    const { text: read, ...r } = await call('/api/check', { url, text }, ctl.signal);
     report = r; if (read) { pageText = read; proof(); } say('p-msg', ''); drawReport();
-    if (innerWidth < 820) $('claude').scrollIntoView({ block: 'start' });
+    if (innerWidth < 820) $('result').scrollIntoView({ block: 'start' });
   } catch (e) { say('p-msg', fail(e), e?.code !== 'cancelled'); }
   $('p-go').disabled = false; $('p-stop').hidden = true;
 };
 $('p-stop').onclick = () => ctl?.abort();
-$('p-clear').onclick = () => { ctl?.abort(); $('p-text').value = $('p-link').value = $('p-img').value = ''; forget(); say('p-msg', ''); save(); $('p-text').focus(); };
+$('p-clear').onclick = () => { ctl?.abort(); $('p-text').value = $('p-link').value = ''; forget(); say('p-msg', ''); save(); $('p-text').focus(); };
 $('p-text').oninput = forget;
 // A pasted link replaces the invented example, so the two are never checked together.
 $('p-link').oninput = () => { if ($('p-text').value === POST && D.link($('p-link').value)) $('p-text').value = ''; forget(); };
@@ -97,26 +92,23 @@ function drawAccount() {
 }
 const setAll = o => { for (const k in o) if ($(k)) $(k).value = o[k]; };
 $('v-account').oninput = drawAccount;
-const blank = () => { for (const k in ACC) $(k).value = ''; $('a-src').textContent = ''; };
-// Fills the form from the server's answer and returns how many details it had.
+const blank = () => { for (const k in ACC) $(k).value = ''; };
 function fill(d) {
-  blank(); let n = 0; const put = (id, x) => { if (x !== null && x !== undefined && x !== '') { $(id).value = x; if (id !== 'a-user') n++; } };
+  blank(); const put = (id, x) => { if (x !== null && x !== undefined && x !== '') $(id).value = x; };
   put('a-user', d.handle && String(d.handle).replace(/^@/, '')); put('a-created', d.created); put('a-followers', d.followers); put('a-following', d.following); put('a-total', d.total); put('a-photo', d.photo); put('a-bio', d.bio);
   $('a-posts').value = (d.posts || []).map(p => (p.time ? p.time.replace(/\.\d+Z$/, 'Z').replace('T', ' ') + ' | ' : '') + p.text.replace(/\s+/g, ' ')).join('\n');
-  if (n) $('a-src').innerHTML = d.sources.map(s => `<a class="src" rel="noopener" href="${esc(s.url)}">${esc(s.title || host(s.url))} (${esc(host(s.url))})</a>`).join('');
-  drawAccount(); save(); return n;
+  drawAccount(); save();
 }
-async function load(path, body, wait, done) {
-  say('a-msg', wait); $('a-go').disabled = $('a-img').disabled = true; $('a-stop').hidden = false; actl = new AbortController();
-  try { const d = await call(path, await body(), actl.signal); say('a-msg', done(d, fill(d))); } catch (e) { say('a-msg', fail(e), e?.code !== 'cancelled'); }
-  $('a-go').disabled = $('a-img').disabled = false; $('a-stop').hidden = true; $('a-img').value = '';
-}
-$('a-go').onclick = () => {
+$('a-go').onclick = async () => {
   const p = D.profile($('a-link').value);
   if (!p) return say('a-msg', 'That does not look like a profile link. It should lead to the account, such as https://bsky.app/profile/name.', 1);
-  load('/api/profile', () => ({ url: p.url }), `Looking up this ${p.site} profile. This can take a minute.`, (d, n) => d.via === 'direct' ? `Read directly from ${d.site}, with ${d.posts.length} recent posts.` : n ? `Found ${n} of 5 details through web search. They can be out of date, so check them against the profile and fill in the rest.` : `${d.site} keeps this profile closed and search showed no details. Add a screenshot, or type the numbers in below.`);
+  say('a-msg', `Looking up this ${p.site} profile…`); $('a-go').disabled = true; $('a-stop').hidden = false; actl = new AbortController();
+  try {
+    const d = await call('/api/profile', { url: p.url }, actl.signal); fill(d);
+    say('a-msg', d.found ? `Read directly from ${d.site}, with ${d.posts.length} recent posts.` : `${d.site} did not share this profile. Open it yourself and copy the numbers into the boxes below.`);
+  } catch (e) { say('a-msg', fail(e), e?.code !== 'cancelled'); }
+  $('a-go').disabled = false; $('a-stop').hidden = true;
 };
-$('a-img').onchange = () => { const f = $('a-img').files[0]; if (f) load('/api/screenshot', async () => ({ image: await shot(f) }), 'Reading the screenshot…', () => 'Filled in. Check the details against the screenshot.'); };
 $('a-stop').onclick = () => actl?.abort();
 $('a-clear').onclick = () => { actl?.abort(); blank(); $('a-link').value = ''; drawAccount(); save(); };
 $('a-sample').onclick = () => { actl?.abort(); blank(); $('a-link').value = ''; setAll(ACC); drawAccount(); save(); };
